@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>BayLayn 2026 Scanner</title>
+    <script src="html5-qrcode.min.js"></script>
+    <link href="styles.css" rel="stylesheet">
+    <link rel="icon" href="logo.jpg">
+</head>
+<body>
+    <header>
+        <img src="logo.jpg" class="org-logo" alt="BayLayn Logo" onerror="this.style.display='none'">
+        <h2>BayLayn 2026</h2>
+        <p class="subtitle">Para sa Bayan at Lasalyano</p>
+    </header>
+
+    <div class="scanner-card">
+        <div id="reader"></div>
+        
+        <div class="manual-entry">
+            <input type="text" id="manualInput" placeholder="Enter ID (e.g. 001)">
+            <button class="btn-manual" onclick="manualCheck()">Go</button>
+        </div>
+
+        <div id="result"></div>
+    </div>
+
+    <script>
+        const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        function beep(f, d, t) {
+            try {
+                const o = audioCtx.createOscillator(); const g = audioCtx.createGain();
+                o.type = t; o.frequency.value = f; o.connect(g); g.connect(audioCtx.destination);
+                o.start(); setTimeout(() => o.stop(), d);
+            } catch(e) {}
+        }
+        function playSuccess() { beep(1000, 100, 'sine'); setTimeout(() => beep(1500, 100, 'sine'), 100); }
+        function playError() { beep(300, 400, 'sawtooth'); }
+
+        function processID(id) {
+            if(!id) return;
+            
+            // Safari Crash Net: Safely pause camera if it exists
+            try {
+                if (typeof html5QrcodeScanner !== 'undefined' && html5QrcodeScanner.getState() === 2) {
+                    html5QrcodeScanner.pause();
+                }
+            } catch(e) { console.log("Camera ignored."); }
+
+            showResult('status-warning', 'CHECKING', 'Searching Database...');
+
+            const currentTime = new Date().toLocaleTimeString('en-US', { hour12: true, hour: '2-digit', minute: '2-digit' });
+            const localUrl = "/checkin?id=" + encodeURIComponent(id) + "&time=" + encodeURIComponent(currentTime);
+
+            fetch(localUrl)
+            .then(res => res.text())
+            .then(data => {
+                if(data.includes("WELCOME")) {
+                    showResult('status-success', 'ACCESS GRANTED', data.replace("✅ WELCOME: ", ""));
+                    playSuccess();
+                } else if (data.includes("ALREADY")) {
+                    showResult('status-warning', 'DUPLICATE', "Already Inside");
+                    playError();
+                } else {
+                    showResult('status-error', 'DENIED', "ID Not Found");
+                    playError();
+                }
+                
+                setTimeout(() => { 
+                    try { if (typeof html5QrcodeScanner !== 'undefined') html5QrcodeScanner.resume(); } catch(e){}
+                    document.getElementById('result').style.display = 'none';
+                    document.getElementById('manualInput').value = "";
+                }, 2000);
+            })
+            .catch(err => {
+                showResult('status-error', 'ERROR', 'Network Fail');
+            });
+        }
+
+        function showResult(cls, title, msg) {
+            const r = document.getElementById('result');
+            r.className = cls; r.style.display = 'block';
+            r.innerHTML = `<span style="font-size:0.8rem;opacity:0.8;text-transform:uppercase;font-weight:700">${title}</span><br><span class="result-body" style="font-size:1.2rem;font-weight:bold;">${msg}</span>`;
+            if (navigator.vibrate) navigator.vibrate(cls === 'status-success' ? 50 : [50,50,50]);
+        }
+
+        function manualCheck() { 
+            processID(document.getElementById('manualInput').value); 
+        }
+        
+        function onScanSuccess(decodedText) { 
+            processID(decodedText); 
+        }
+
+        try {
+            var html5QrcodeScanner = new Html5QrcodeScanner("reader", { 
+                fps: 10, qrbox: 250, formatsToSupport: [ Html5QrcodeSupportedFormats.QR_CODE ],
+                videoConstraints: { facingMode: "environment" }
+            });
+            html5QrcodeScanner.render(onScanSuccess);
+        } catch(e) {
+            console.log("Scanner failed to load on this browser.");
+        }
+    </script>
+</body>
+</html>
